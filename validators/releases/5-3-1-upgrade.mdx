@@ -74,6 +74,8 @@ If either digest does not match, stop the upgrade process and notify the SKALE c
     ```
 
     Verify the new image digest (see the note above), then run `skale health sgx` on each node that uses this SGXWallet.
+
+    If Docker on this server comes from Docker's apt source, turn that source back on as in the last step of the node upgrade below.
   </Step>
 </Steps>
 
@@ -177,7 +179,7 @@ sudo do-release-upgrade
 - Reboot first if `/var/run/reboot-required` exists.
 - Keep your current `/etc/nftables.conf` (answer `N`) and any other file you changed, such as `sshd_config`.
 - Over SSH, have `screen` installed and a provider console at hand. Reconnect with `sudo screen -d -r`. The fallback port `1022` is blocked by the SKALE firewall.
-- Leave Docker's apt source disabled until step 6 is done.
+- Leave Docker's apt source disabled until step 8.
 
 ### 5. Check after the reboot
 
@@ -235,6 +237,17 @@ skaled and IMA now have memory limits, so watch the node for a few days:
 docker stats --no-stream
 grep 'max restart count exceeded' ~/.skale/node_data/log/admin.log
 ```
+
+### 8. Turn Docker's apt source back on
+
+The Ubuntu upgrade in step 4 turned off Docker's apt source. Turn it back on for Ubuntu 24.04 in `/etc/apt/sources.list.d/docker.list` (or `docker.sources`): re-enable the Docker entry and change `jammy` to `noble`. In `docker.list`, the upgrade commented that line out and marked it `disabled on upgrade to noble`. Then check:
+
+```bash
+sudo apt update
+apt-cache policy docker-ce
+```
+
+The output must list `https://download.docker.com/linux/ubuntu noble/stable`.
 
 ## Upgrade sk-val to 1.4.0
 
