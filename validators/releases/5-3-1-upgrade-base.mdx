@@ -1,0 +1,261 @@
+---
+title: Upgrade to v5.3.1 on Base Mainnet
+description: Upgrade SKALE nodes on Base Mainnet from 5.3 to node version 5.3.1-base and node-cli 3.4.0, SGXWallet to 1.11.0, and the Validator CLI to sk-val 1.4.0
+---
+
+This release has three separate upgrades on Base Mainnet:
+
+- **SGX server:** goes to Ubuntu 24.04 and SGXWallet `1.11.0`.
+- **Node:** each node server goes from SKALE 5.3 on Ubuntu 22.04 to node version `5.3.1-base` and node-cli `3.4.0`.
+- **sk-val:** the Validator CLI goes to `1.4.0`, separately from the node.
+
+## Upgrade the SGX server
+
+Before you start, back up the SGXWallet `sgx_data` directory and `sgx_wallet_backup_key.txt` on another machine.
+
+<Warning>
+SGXWallet is down from step 1 to step 5. The nodes that use it can't sign while it is down, so do these steps in one maintenance window.
+</Warning>
+
+<Note>
+Verify the `skalenetwork/sgxwallet_release` image digest before and after the SGXWallet update with `docker images --digests skalenetwork/sgxwallet_release`:
+
+- **Before updating**, version `1.10.4` must match `sha256:174750f4d912ecb2680f8bc5f3ffc5f59ad25e62df9abff2e61a64fda8182953`.
+- **After updating**, version `1.11.0` must match `<1.11.0 digest>`.
+
+If either digest does not match, stop the upgrade process and notify the SKALE core team immediately through any available communication channel.
+</Note>
+
+<Steps>
+  <Step title="Stop SGXWallet">
+    From `sgxwallet/run_sgx`, run:
+
+    ```bash
+    docker compose down
+    ```
+  </Step>
+
+  <Step title="Upgrade to Ubuntu 24.04">
+    ```bash
+    sudo apt update && sudo apt full-upgrade -o APT::Get::Always-Include-Phased-Updates=true
+    sudo do-release-upgrade
+    ```
+
+    Reboot first if `/var/run/reboot-required` exists, and keep any configuration file you changed. Over SSH, have `screen` installed and a provider console at hand.
+  </Step>
+
+  <Step title="Add the open-files limit to Docker">
+    This is the same fix as step 2 on the node servers. SGXWallet is stopped, so the Docker restart does not affect it.
+
+    ```bash
+    sudo test -f /etc/docker/daemon.json || echo '{}' | sudo tee /etc/docker/daemon.json
+    sudo cp /etc/docker/daemon.json /etc/docker/daemon.json.bak
+    sudo python3 -c 'import json; p="/etc/docker/daemon.json"; c=json.load(open(p)); c["default-ulimits"]={"nofile": {"Name": "nofile", "Soft": 1048576, "Hard": 1048576}}; json.dump(c, open(p, "w"))'
+    python3 -m json.tool /etc/docker/daemon.json
+    sudo systemctl restart docker
+    ```
+  </Step>
+
+  <Step title="Set the SGXWallet image to v1.11.0">
+    Open `sgxwallet/run_sgx/docker-compose.yml` and set the image to:
+
+    ```yaml
+    image: skalenetwork/sgxwallet_release:1.11.0
+    ```
+
+    Keep the existing volumes, devices, and command settings.
+  </Step>
+
+  <Step title="Start SGXWallet with the new image">
+    From `sgxwallet/run_sgx`, run:
+
+    ```bash
+    docker compose pull && docker compose up -d
+    ```
+
+    Verify the new image digest (see the note above), then run `skale health sgx` on each node that uses this SGXWallet.
+  </Step>
+</Steps>
+
+## Upgrade each Base Mainnet node server
+
+node-cli `3.4.0` needs **Ubuntu 24.04**. Upgrade the OS first (the node keeps running 5.3), then update the node.
+
+<Warning>
+Do steps 5 to 8 in one maintenance window. sChains stop during the reboots and the update.
+</Warning>
+
+### Before you start
+
+- Docker `20.10.10` or newer, with `docker-compose-plugin` from Docker's repository.
+- `ENDPOINT` in your `.env` file starts with `http://` or `https://`. `ws://` and `wss://` are rejected.
+- `sudo sshd -T | grep -i '^port'` shows your SSH port. If it does not, set `SSH_PORT=<port>` in step 7.
+- `sudo vgs -o pv_name schains --noheadings` equals `BLOCK_DEVICE` in your `.env` file.
+- `INFLUX_URL` is unset.
+
+### 1. Download node-cli (do not install yet)
+
+```bash
+mkdir -p ~/skale-upgrade && cd ~/skale-upgrade
+curl -fLO https://github.com/skalenetwork/node-cli/releases/download/3.4.0/skale-3.4.0-Linux-x86_64
+curl -fLO https://github.com/skalenetwork/node-cli/releases/download/3.4.0/skale-3.4.0-Linux-x86_64.sha512
+sha512sum -c skale-3.4.0-Linux-x86_64.sha512
+```
+
+### 2. Protect skaled from containerd 2.x
+
+skaled stops if it can open fewer than 65,535 files. 5.3 does not set this limit, so skaled uses Docker's default, and containerd 2.x lowers that default to 1,024. containerd 2.x arrives with any `apt upgrade` from Docker's repository, and automatically through Ubuntu's security updates if the node uses Ubuntu's `docker.io` package.
+
+A running skaled keeps its old limit, so the node looks healthy. The next time skaled starts (a reboot, a crash, `skale node update` or `skale schains repair`) it fails with this error, and the node drops out of its chains:
+
+```text
+ConsensusEngine:Engine init failed:File descriptor limit (ulimit -n) is less than 65535
+```
+
+5.3.1 sets the limit on skaled itself, but until the update any restart of skaled on 5.3 can fail this way. Apply this fix now. It is safe on any 5.3 node.
+
+<Steps>
+  <Step title="Check that live restore is on">
+    ```bash
+    docker info --format '{{.LiveRestoreEnabled}}'
+    ```
+
+    It must print `true` (node-cli turns it on). If it prints `false`, the Docker restart below also restarts every container.
+  </Step>
+
+  <Step title="Back up the Docker config">
+    ```bash
+    sudo cp /etc/docker/daemon.json /etc/docker/daemon.json.bak
+    ```
+  </Step>
+
+  <Step title="Add the open-files limit, keeping every existing key">
+    ```bash
+    sudo python3 -c 'import json; p="/etc/docker/daemon.json"; c=json.load(open(p)); c["default-ulimits"]={"nofile": {"Name": "nofile", "Soft": 1048576, "Hard": 1048576}}; json.dump(c, open(p, "w"))'
+    python3 -m json.tool /etc/docker/daemon.json
+    ```
+
+    The result must contain:
+
+    ```json
+    "default-ulimits": {"nofile": {"Name": "nofile", "Soft": 1048576, "Hard": 1048576}}
+    ```
+  </Step>
+
+  <Step title="Restart Docker">
+    Running containers keep running.
+
+    ```bash
+    sudo systemctl restart docker
+    ```
+  </Step>
+</Steps>
+
+<Note>
+Do not add or change `hosts` or `live-restore` in `daemon.json` yourself. node-cli manages them, and it keeps `default-ulimits` when it rewrites the file. If skaled has already stopped on your node with the error above, apply the fix and tell the SKALE team.
+</Note>
+
+### 3. Restart chain container
+
+Restart the skaled container of the `winged-bubbly-grumium` chain. Do this after step 2, so skaled restarts with the new open-files limit.
+
+```bash
+docker restart -t 301 sk_skaled_winged-bubbly-grumium
+```
+
+`-t 301` gives skaled up to 301 seconds to stop cleanly before Docker kills it. If the node does not run this chain, it has no such container: skip this step.
+
+### 4. Back up
+
+Back up your `.env` file, take a host snapshot, and copy `~/.skale/node_data/redis-data`. The redis-data copy is needed only to roll back.
+
+### 5. Upgrade to Ubuntu 24.04
+
+Turn off the node first. The update in step 7 starts it again.
+
+```bash
+skale node turn-off --yes
+```
+
+Then upgrade the OS:
+
+```bash
+sudo apt update && sudo apt full-upgrade -o APT::Get::Always-Include-Phased-Updates=true
+sudo do-release-upgrade
+```
+
+- Reboot first if `/var/run/reboot-required` exists.
+- Keep your current `/etc/nftables.conf` (answer `N`) and any other file you changed, such as `sshd_config`.
+- Over SSH, have `screen` installed and a provider console at hand. Reconnect with `sudo screen -d -r`. The fallback port `1022` is blocked by the SKALE firewall.
+- Leave Docker's apt source disabled until step 7 is done.
+
+### 6. Check after the reboot
+
+```bash
+lsb_release -ds
+docker compose version
+sudo nft list table inet firewall
+sudo sshd -T | grep -i '^port'
+sudo vgs -o pv_name schains --noheadings
+```
+
+- If `vgs` shows a different device, put it in `BLOCK_DEVICE` in step 7. Otherwise the update fails and leaves the node down.
+- If the firewall table is missing, go straight on to step 7.
+
+### 7. Install node-cli and update
+
+```bash
+sudo install -m 0755 ~/skale-upgrade/skale-3.4.0-Linux-x86_64 /usr/local/bin/skale.new
+sudo mv /usr/local/bin/skale.new /usr/local/bin/skale
+```
+
+In your `.env` file set:
+
+```bash
+NODE_VERSION=5.3.1-base
+DOCKER_LVMPY_VERSION=2.1.0
+```
+
+Fix `ENDPOINT` or `BLOCK_DEVICE` if needed. Then, from the directory containing `.env`:
+
+```bash
+skale node update .env --yes
+```
+
+<Warning>
+- The update deletes every unused Docker image on the host and prunes Docker. Set `SKIP_DOCKER_CLEANUP=true` if the host runs other containers.
+- Exit code `0` does not mean success. Read the output.
+</Warning>
+
+### 8. Verify
+
+```bash
+skale health containers
+skale health schains
+docker inspect sk_skaled_<chain> --format '{{json .HostConfig.Ulimits}}'
+```
+
+- Once the chains are back, `nofile` must be `1048576`.
+- `sk_admin` should be healthy, and there is no celery container any more.
+- The `process` check in `skale health schains` shows `false`, as on 5.3.
+
+skaled and IMA now have memory limits, so watch the node for a few days:
+
+```bash
+docker stats --no-stream
+grep 'max restart count exceeded' ~/.skale/node_data/log/admin.log
+```
+
+## Upgrade sk-val to 1.4.0
+
+Upgrade the Validator CLI separately from the node, on the machine where you run sk-val.
+
+- Runs on Ubuntu 24.04 or newer, or Apple silicon Macs with macOS 15 or newer.
+- Download `sk-val-1.4.0-Linux-x86_64` (or `sk-val-1.4.0-Darwin-arm64`) and its `.sha512` from the [validator-cli releases](https://github.com/skalenetwork/validator-cli/releases/tag/1.4.0), verify it, and install it to `/usr/local/bin/sk-val`.
+- Run init again:
+
+  ```bash
+  sk-val init -e <https RPC URL> -c <Base Mainnet contracts> -w <software|sgx>
+  ```
+
+- sk-val needs access to `skalenetwork.github.io` and `github.com` on every run. Ledger signing does not work.
