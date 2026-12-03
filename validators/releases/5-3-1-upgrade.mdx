@@ -1,0 +1,220 @@
+---
+title: Upgrade to v5.3.1 on Mainnet
+description: Upgrade SKALE nodes on Ethereum Mainnet from 5.3 to node version 5.3.1 and node-cli 3.4.0, SGXWallet to 1.11.0, and the Validator CLI to sk-val 1.4.0
+---
+
+This release has three separate upgrades on Ethereum Mainnet:
+
+- **SGX server:** goes to Ubuntu 24.04 and SGXWallet `1.11.0`.
+- **Node:** each node server goes from SKALE 5.3 on Ubuntu 22.04 to node version `5.3.1` and node-cli `3.4.0`.
+- **sk-val:** the Validator CLI goes to `1.4.0`, separately from the node.
+
+## Upgrade the SGX server
+
+Before you start, back up the SGXWallet `sgx_data` directory and `sgx_wallet_backup_key.txt` on another machine.
+
+<Warning>
+SGXWallet is down from step 1 to step 5. The nodes that use it can't sign while it is down, so do these steps in one maintenance window.
+</Warning>
+
+<Note>
+Verify the `skalenetwork/sgxwallet_release` image digest before and after the SGXWallet update with `docker images --digests skalenetwork/sgxwallet_release`:
+
+- **Before updating**, version `1.10.4` must match `sha256:174750f4d912ecb2680f8bc5f3ffc5f59ad25e62df9abff2e61a64fda8182953`.
+- **After updating**, version `1.11.0` must match `<1.11.0 digest>`.
+
+If either digest does not match, stop the upgrade process and notify the SKALE core team immediately through any available communication channel.
+</Note>
+
+<Steps>
+  <Step title="Stop SGXWallet">
+    From `sgxwallet/run_sgx`, run:
+
+    ```bash
+    docker compose down
+    ```
+  </Step>
+
+  <Step title="Upgrade to Ubuntu 24.04">
+    ```bash
+    sudo apt update && sudo apt full-upgrade -o APT::Get::Always-Include-Phased-Updates=true
+    sudo do-release-upgrade
+    ```
+
+    Reboot first if `/var/run/reboot-required` exists, and keep any configuration file you changed. Over SSH, have `screen` installed and a provider console at hand.
+  </Step>
+
+  <Step title="Protect SGXWallet from containerd 2.x">
+    containerd 2.x lowers Docker's default open-files limit to 1,024. This raises the default to 1,048,576. SGXWallet is stopped, so the Docker restart does not affect it.
+
+    ```bash
+    sudo test -f /etc/docker/daemon.json || echo '{}' | sudo tee /etc/docker/daemon.json
+    sudo cp /etc/docker/daemon.json /etc/docker/daemon.json.bak
+    sudo python3 -c 'import json; p="/etc/docker/daemon.json"; c=json.load(open(p)); c["default-ulimits"]={"nofile": {"Name": "nofile", "Soft": 1048576, "Hard": 1048576}}; json.dump(c, open(p, "w"))'
+    python3 -m json.tool /etc/docker/daemon.json
+    sudo systemctl restart docker
+    ```
+  </Step>
+
+  <Step title="Set the SGXWallet image to v1.11.0">
+    Open `sgxwallet/run_sgx/docker-compose.yml` and set the image to:
+
+    ```yaml
+    image: skalenetwork/sgxwallet_release:1.11.0
+    ```
+
+    Keep the existing volumes, devices, and command settings.
+  </Step>
+
+  <Step title="Start SGXWallet with the new image">
+    From `sgxwallet/run_sgx`, run:
+
+    ```bash
+    docker compose pull && docker compose up -d
+    ```
+
+    Verify the new image digest (see the note above), then run `skale health sgx` on each node that uses this SGXWallet.
+
+    If Docker on this server comes from Docker's apt source, turn that source back on as in the last step of the node upgrade below.
+  </Step>
+</Steps>
+
+## Upgrade each Mainnet node server
+
+node-cli `3.4.0` needs **Ubuntu 24.04**. Upgrade the OS first (the node keeps running 5.3), then update the node.
+
+<Warning>
+Upgrade server by server: start the next node server only after the previous one's chains are back (step 6). On each server, do steps 3 to 6 in one maintenance window. sChains stop during the reboots and the update.
+</Warning>
+
+### Before you start
+
+- Docker `20.10.10` or newer, with `docker-compose-plugin` from Docker's repository.
+- `ENDPOINT` in your `.env` file starts with `http://` or `https://`. `ws://` and `wss://` are rejected.
+- `sudo sshd -T | grep -i '^port'` shows your SSH port. If it does not, set `SSH_PORT=<port>` in step 5.
+- `sudo vgs -o pv_name schains --noheadings` equals `BLOCK_DEVICE` in your `.env` file.
+- `INFLUX_URL` is unset.
+
+### 1. Download node-cli (do not install yet)
+
+```bash
+mkdir -p ~/skale-upgrade && cd ~/skale-upgrade
+curl -fLO https://github.com/skalenetwork/node-cli/releases/download/3.4.0/skale-3.4.0-Linux-x86_64
+curl -fLO https://github.com/skalenetwork/node-cli/releases/download/3.4.0/skale-3.4.0-Linux-x86_64.sha512
+sha512sum -c skale-3.4.0-Linux-x86_64.sha512
+```
+
+### 2. Back up
+
+Back up your `.env` file, take a host snapshot, and copy `~/.skale/node_data/redis-data`. The redis-data copy is needed only to roll back.
+
+### 3. Upgrade to Ubuntu 24.04
+
+Turn off the node first. The update in step 5 starts it again.
+
+```bash
+skale node turn-off --yes
+```
+
+Then upgrade the OS:
+
+```bash
+sudo apt update && sudo apt full-upgrade -o APT::Get::Always-Include-Phased-Updates=true
+sudo do-release-upgrade
+```
+
+- Reboot first if `/var/run/reboot-required` exists.
+- Keep your current `/etc/nftables.conf` (answer `N`) and any other file you changed, such as `sshd_config`.
+- Over SSH, have `screen` installed and a provider console at hand. Reconnect with `sudo screen -d -r`. The fallback port `1022` is blocked by the SKALE firewall.
+- Leave Docker's apt source disabled until step 7.
+
+### 4. Check after the reboot
+
+```bash
+lsb_release -ds
+docker compose version
+sudo nft list table inet firewall
+sudo sshd -T | grep -i '^port'
+sudo vgs -o pv_name schains --noheadings
+```
+
+- If `vgs` shows a different device, put it in `BLOCK_DEVICE` in step 5. Otherwise the update fails and leaves the node down.
+- If the firewall table is missing, go straight on to step 5.
+
+### 5. Install node-cli and update
+
+```bash
+sudo install -m 0755 ~/skale-upgrade/skale-3.4.0-Linux-x86_64 /usr/local/bin/skale.new
+sudo mv /usr/local/bin/skale.new /usr/local/bin/skale
+```
+
+In your `.env` file set:
+
+```bash
+NODE_VERSION=5.3.1
+DOCKER_LVMPY_VERSION=2.1.0
+```
+
+Fix `ENDPOINT` or `BLOCK_DEVICE` if needed. Then, from the directory containing `.env`:
+
+```bash
+skale node update .env --yes
+```
+
+<Warning>
+- The update deletes every unused Docker image on the host and prunes Docker. Set `SKIP_DOCKER_CLEANUP=true` if the host runs other containers.
+- Exit code `0` does not mean success. Read the output.
+</Warning>
+
+### 6. Verify
+
+```bash
+skale health containers
+skale health schains
+docker inspect sk_skaled_<chain> --format '{{json .HostConfig.Ulimits}}'
+```
+
+- Once the chains are back, `nofile` must be `1048576`.
+- `sk_admin` should be healthy, and there is no celery container any more.
+- The `process` check in `skale health schains` shows `false`, as on 5.3.
+
+skaled and IMA now have memory limits, so watch the node for a few days:
+
+```bash
+docker stats --no-stream
+grep 'max restart count exceeded' ~/.skale/node_data/log/admin.log
+```
+
+### 7. Turn Docker's apt source back on
+
+The Ubuntu upgrade in step 3 turned off Docker's apt source. Turn it back on for Ubuntu 24.04 in `/etc/apt/sources.list.d/docker.list` (or `docker.sources`): re-enable the Docker entry and change `jammy` to `noble`. In `docker.list`, the upgrade commented that line out and marked it `disabled on upgrade to noble`. Then check:
+
+```bash
+sudo apt update
+apt-cache policy docker-ce
+```
+
+The output must list `https://download.docker.com/linux/ubuntu noble/stable`.
+
+## Upgrade sk-val to 1.4.0
+
+Upgrade the Validator CLI separately from the node, on the machine where you run sk-val.
+
+sk-val 1.4.0 runs on Ubuntu 24.04 or newer, or on Apple silicon Macs with macOS 15 or newer. It needs access to `skalenetwork.github.io` and `github.com` on every run, and Ledger signing does not work.
+
+1. Download `sk-val-1.4.0-Linux-x86_64` (or `sk-val-1.4.0-Darwin-arm64`) and its `.sha512` from the [validator-cli releases](https://github.com/skalenetwork/validator-cli/releases/tag/1.4.0), verify it, and install it to `/usr/local/bin/sk-val`.
+2. Update the sk-val config. `sk-val init` sets the RPC endpoint, the SKALE Manager alias or address, and the wallet type:
+
+   ```bash
+   sk-val init -e <https RPC URL> -c production -w <software|sgx>
+   ```
+
+   - `-e`: RPC endpoint of Ethereum Mainnet, where SKALE Manager is deployed.
+   - `-c`: SKALE Manager alias or address. On Ethereum Mainnet, the alias is `production`.
+   - `-w`: the wallet that signs transactions, `software` or `sgx`.
+
+   To sign with an SGX wallet, initialize it before you run `sk-val init`:
+
+   ```bash
+   sk-val sgx init <SGX server URL>
+   ```
