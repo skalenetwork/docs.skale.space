@@ -44,8 +44,8 @@ If either digest does not match, stop the upgrade process and notify the SKALE c
     Reboot first if `/var/run/reboot-required` exists, and keep any configuration file you changed. Over SSH, have `screen` installed and a provider console at hand.
   </Step>
 
-  <Step title="Add the open-files limit to Docker">
-    This is the same fix as step 2 on the node servers. SGXWallet is stopped, so the Docker restart does not affect it.
+  <Step title="Protect SGXWallet from containerd 2.x">
+    containerd 2.x lowers Docker's default open-files limit to 1,024. This raises the default to 1,048,576. SGXWallet is stopped, so the Docker restart does not affect it.
 
     ```bash
     sudo test -f /etc/docker/daemon.json || echo '{}' | sudo tee /etc/docker/daemon.json
@@ -263,12 +263,21 @@ The output must list `https://download.docker.com/linux/ubuntu noble/stable`.
 
 Upgrade the Validator CLI separately from the node, on the machine where you run sk-val.
 
-- Runs on Ubuntu 24.04 or newer, or Apple silicon Macs with macOS 15 or newer.
-- Download `sk-val-1.4.0-Linux-x86_64` (or `sk-val-1.4.0-Darwin-arm64`) and its `.sha512` from the [validator-cli releases](https://github.com/skalenetwork/validator-cli/releases/tag/1.4.0), verify it, and install it to `/usr/local/bin/sk-val`.
-- Run init again:
+sk-val 1.4.0 runs on Ubuntu 24.04 or newer, or on Apple silicon Macs with macOS 15 or newer. It needs access to `skalenetwork.github.io` and `github.com` on every run, and Ledger signing does not work.
 
-  ```bash
-  sk-val init -e <https RPC URL> -c <Base Mainnet contracts> -w <software|sgx>
-  ```
+1. Download `sk-val-1.4.0-Linux-x86_64` (or `sk-val-1.4.0-Darwin-arm64`) and its `.sha512` from the [validator-cli releases](https://github.com/skalenetwork/validator-cli/releases/tag/1.4.0), verify it, and install it to `/usr/local/bin/sk-val`.
+2. Update the sk-val config. `sk-val init` sets the RPC endpoint, the SKALE Manager alias or address, and the wallet type:
 
-- sk-val needs access to `skalenetwork.github.io` and `github.com` on every run. Ledger signing does not work.
+   ```bash
+   sk-val init -e <https RPC URL> -c <SKALE Manager alias or address> -w <software|sgx>
+   ```
+
+   - `-e`: RPC endpoint of Base Mainnet, where SKALE Manager is deployed.
+   - `-c`: SKALE Manager alias or address for Base Mainnet. Recognized networks and their aliases are listed in [skale-contracts deployments](https://github.com/skalenetwork/skale-contracts/tree/deployments). On any other network, use the SKALE Manager address.
+   - `-w`: the wallet that signs transactions, `software` or `sgx`.
+
+   To sign with an SGX wallet, initialize it before you run `sk-val init`:
+
+   ```bash
+   sk-val sgx init <SGX server URL>
+   ```
