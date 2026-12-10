@@ -25,7 +25,7 @@ Make sure backup is created before starting migration. You can use the `skale no
   <Step title="Set up the new SGX server">
     Prepare a new server with:
 
-    - Ubuntu 22.04 LTS (Jammy Jellyfish)
+    - Ubuntu 24.04 LTS (Noble Numbat)
     - SGX-enabled Intel processor
     - 8 physical cores
     - 16 GB RAM
@@ -47,6 +47,18 @@ Make sure backup is created before starting migration. You can use the `skale no
     </Warning>
   </Step>
 
+  <Step title="Raise Docker's default open-files limit">
+    containerd 2.x lowers Docker's default open-files limit to 1,024. Raise the default to 1,048,576 before you start SGXWallet:
+
+    ```bash
+    sudo test -f /etc/docker/daemon.json || echo '{}' | sudo tee /etc/docker/daemon.json
+    sudo cp /etc/docker/daemon.json /etc/docker/daemon.json.bak
+    sudo python3 -c 'import json; p="/etc/docker/daemon.json"; c=json.load(open(p)); c["default-ulimits"]={"nofile": {"Name": "nofile", "Soft": 1048576, "Hard": 1048576}}; json.dump(c, open(p, "w"))'
+    python3 -m json.tool /etc/docker/daemon.json
+    sudo systemctl restart docker
+    ```
+  </Step>
+
   <Step title="Verify that the processor supports Intel SGX">
     ```shell
     cpuid | grep SGX:
@@ -60,7 +72,7 @@ Make sure backup is created before starting migration. You can use the `skale no
   </Step>
 
   <Step title="Disable automatic updates">
-    Only update the SGXWallet server when critical security fixes are available. SGXWallet uses low-level technology, and kernel updates may break the system. SGX is currently tested on 5.15\* kernels, so avoid minor kernel updates as well.
+    Only update the SGXWallet server when critical security fixes are available. SGXWallet uses low-level technology, and kernel updates may break the system. SGX is currently tested on `<TBD: kernel series for Ubuntu 24.04>` kernels, so avoid minor kernel updates as well.
 
     Prevent `apt update` from updating the kernel:
 
@@ -94,13 +106,19 @@ Make sure backup is created before starting migration. You can use the `skale no
   </Step>
 
   <Step title="Enable SGX on the new server">
-    The SGXWallet repository includes the `sgx_enable` utility. Run it to enable SGX:
+    The SGXWallet repository includes the `sgx_enable` utility. Run it to enable SGX, and reboot if it asks you to:
 
     ```shell
     sudo ./sgx_enable
     ```
 
-    Install the SGX driver:
+    Check for the `sgx_enclave` device. On CPUs with Flexible Launch Control, the kernel's built-in SGX driver provides it:
+
+    ```shell
+    ls /dev/sgx_enclave
+    ```
+
+    If `/dev/sgx_enclave` exists, go to the next step. Otherwise, install the fallback SGX driver:
 
     ```shell
     cd scripts
@@ -118,7 +136,7 @@ Make sure backup is created before starting migration. You can use the `skale no
     ls /dev/isgx /dev/sg0
     ```
 
-    If you don't see the `isgx` device, follow the [SGX driver troubleshooting guide](https://github.com/skalenetwork/sgxwallet/blob/develop/docs/enabling-sgx.md).
+    If you see neither the `sgx_enclave` nor the `isgx` device, follow the [SGX driver troubleshooting guide](https://github.com/skalenetwork/sgxwallet/blob/develop/docs/enabling-sgx.md).
   </Step>
 
   <Step title="Copy the SGXWallet data to the new server">
@@ -141,21 +159,33 @@ Make sure backup is created before starting migration. You can use the `skale no
     </Warning>
   </Step>
 
-  <Step title="Set the image version and backup flag">
+  <Step title="Set the image, SGX device, and backup flag">
     Edit `sgxwallet/run_sgx/docker-compose.yml`:
 
-    - Change the image version to `skalenetwork/sgxwallet:1.9.0-stable.4`.
+    - Change the image to `skalenetwork/sgxwallet_release:1.11.0`.
+    - Under `devices`, map only the SGX device that exists on the new server: `/dev/sgx_enclave`, or `/dev/isgx` if you installed the fallback driver. Check the same device in `healthcheck`, for example `test: ["CMD", "ls", "/dev/sgx_enclave"]`. `ls` fails when a path is missing, so a healthcheck that lists both devices fails when only one of them exists.
     - Add `-b` to the existing command section. Do not replace the entire command.
   </Step>
 
   <Step title="Start SGXWallet">
+    Pull the image and check its digest before you start it:
+
     ```bash
     cd sgxwallet/run_sgx
-    docker-compose up -d
+    docker compose pull
+    docker images --digests skalenetwork/sgxwallet_release
+    ```
+
+    <Warning>
+      Version `1.11.0` must match `sha256:2ec28d4190d5b0b2fa6438f68e75b2cf2658e752a9fef6a9c556f2266809d4b6`. If the digest does not match, stop and notify the SKALE core team immediately through any available communication channel.
+    </Warning>
+
+    ```bash
+    docker compose up -d
 
     # Verify that SGXWallet is running
-    docker-compose ps
-    docker-compose logs
+    docker compose ps
+    docker compose logs
     ```
   </Step>
 </Steps>
@@ -166,7 +196,7 @@ Make sure backup is created before starting migration. You can use the `skale no
   <Step title="Set up the new node server">
     Prepare a new server with:
 
-    - Ubuntu 22.04 LTS (Jammy Jellyfish)
+    - Ubuntu 24.04 LTS (Noble Numbat)
     - 8 physical cores
     - 32 GB RAM
     - 100 GB disk mounted as `/`
@@ -185,7 +215,7 @@ Make sure backup is created before starting migration. You can use the `skale no
   </Step>
 
   <Step title="Disable automatic updates">
-    The SKALE node is currently tested on 5.15\* kernels, so avoid minor kernel updates as well.
+    The SKALE node is currently tested on `<TBD: kernel series for Ubuntu 24.04>` kernels, so avoid minor kernel updates as well.
 
     Prevent `apt update` from updating the kernel:
 
@@ -220,9 +250,18 @@ Make sure backup is created before starting migration. You can use the `skale no
   </Step>
 
   <Step title="Download node-cli">
+    Download node-cli 3.4.0 and its checksum file, and verify the binary. Continue only if the check reports `OK`:
+
     ```bash
-    curl -L https://github.com/skalenetwork/node-cli/releases/download/2.6.2/skale-2.6.2-Linux-x86_64 > /usr/local/bin/skale
-    chmod +x /usr/local/bin/skale
+    curl -fLO https://github.com/skalenetwork/node-cli/releases/download/3.4.0/skale-3.4.0-Linux-x86_64
+    curl -fLO https://github.com/skalenetwork/node-cli/releases/download/3.4.0/skale-3.4.0-Linux-x86_64.sha512
+    sha512sum -c skale-3.4.0-Linux-x86_64.sha512
+    ```
+
+    Install the binary:
+
+    ```bash
+    sudo install -m 0755 skale-3.4.0-Linux-x86_64 /usr/local/bin/skale
 
     # Verify the installation
     skale --version
@@ -230,6 +269,8 @@ Make sure backup is created before starting migration. You can use the `skale no
   </Step>
 
   <Step title="Restore the node from the backup">
+    Before you restore, check that the copied `.env` matches the 5.3.1 release: `NODE_VERSION=5.3.1` (`5.3.1-base` on Base), `DOCKER_LVMPY_VERSION=2.1.0`, an `ENDPOINT` that starts with `http://` or `https://`, and no `INFLUX_URL`.
+
     Navigate to the directory that contains the backup tarball, then restore the node:
 
     ```bash
