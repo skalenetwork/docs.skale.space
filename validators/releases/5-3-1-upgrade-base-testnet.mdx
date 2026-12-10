@@ -56,14 +56,22 @@ If either digest does not match, stop the upgrade process and notify the SKALE c
     ```
   </Step>
 
-  <Step title="Set the SGXWallet image to v1.11.0">
+  <Step title="Set the SGX device and the v1.11.0 image">
+    Ubuntu 24.04's kernel has a built-in SGX driver that provides `/dev/sgx_enclave` on CPUs with Flexible Launch Control. The out-of-tree driver that provides `/dev/isgx` may not load on the new kernel. Check which device the server has now:
+
+    ```bash
+    ls -l /dev/sgx_enclave /dev/isgx
+    ```
+
     Open `sgxwallet/run_sgx/docker-compose.yml` and set the image to:
 
     ```yaml
     image: skalenetwork/sgxwallet_release:1.11.0
     ```
 
-    Keep the existing volumes, devices, and command settings.
+    Under `devices`, map `/dev/sgx_enclave` if it exists, and `/dev/isgx` only if it does not. If the file has a `healthcheck` that checks the devices, make it check only the device you mapped. Keep the existing volumes and command settings.
+
+    If neither device exists, do not start SGXWallet. Reinstall the out-of-tree SGX driver as in [Run a Supernode on Base](/validators/run-supernode-on-base), reboot, and check again. If there is still no device, stop and notify the SKALE core team.
   </Step>
 
   <Step title="Start SGXWallet with the new image">
@@ -265,15 +273,29 @@ Upgrade the Validator CLI separately from the node, on the machine where you run
 
 sk-val 1.4.0 runs on Ubuntu 24.04 or newer, or on Apple silicon Macs with macOS 15 or newer. It needs access to `skalenetwork.github.io` and `github.com` on every run, and Ledger signing does not work.
 
+<Note>
+If your validator address is on a Ledger, move the validator to a software or SGX wallet address before you install 1.4.0. With your current sk-val and the Ledger, request the change:
+
+```bash
+sk-val validator change-address <new address>
+```
+
+After step 2 below, with `sk-val init` set to the new wallet, confirm the change from that wallet:
+
+```bash
+sk-val validator confirm-address <validator ID>
+```
+</Note>
+
 1. Download `sk-val-1.4.0-Linux-x86_64` (or `sk-val-1.4.0-Darwin-arm64`) and its `.sha512` from the [validator-cli releases](https://github.com/skalenetwork/validator-cli/releases/tag/1.4.0), verify it, and install it to `/usr/local/bin/sk-val`.
 2. Update the sk-val config. `sk-val init` sets the RPC endpoint, the SKALE Manager alias or address, and the wallet type:
 
    ```bash
-   sk-val init -e <https RPC URL> -c <SKALE Manager alias or address> -w <software|sgx>
+   sk-val init -e <https RPC URL> -c 0x3f0eeEba2Cb5dcB9Bc21e17ec9b9AC2809cB8cb4 -w <software|sgx>
    ```
 
    - `-e`: RPC endpoint of Base Testnet, where SKALE Manager is deployed.
-   - `-c`: SKALE Manager alias or address for Base Testnet. Recognized networks and their aliases are listed in [skale-contracts deployments](https://github.com/skalenetwork/skale-contracts/tree/deployments). On any other network, use the SKALE Manager address.
+   - `-c`: SKALE Manager alias or address. On Base Testnet, use the address `0x3f0eeEba2Cb5dcB9Bc21e17ec9b9AC2809cB8cb4`.
    - `-w`: the wallet that signs transactions, `software` or `sgx`.
 
    To sign with an SGX wallet, initialize it before you run `sk-val init`:

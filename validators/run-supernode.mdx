@@ -9,10 +9,11 @@ description: Setup Process for new SKALE Validator
    
    Before registering as a validator, complete the following preparations:
 
-   **Obtain Ethereum Software Wallet or Hardware wallet**
+   **Obtain Ethereum Software Wallet or SGX Wallet**
 
-   Get a Ledger, Hardware or Software wallet ready like Metamask/Portis/Bitski/Torus/myetherwallet.
+   Get a software wallet ready like Metamask/Portis/Bitski/Torus/myetherwallet, or use an SGX wallet.
    This wallet will be used for receiving delegation, bounties, and self delegating.
+   Ledger signing does not work in the SKALE Validator CLI (sk-val 1.4.0).
 
    **Fund Validator Wallet with ETH**
 
@@ -20,8 +21,6 @@ description: Setup Process for new SKALE Validator
    Remember these are transactions with SKALE Manager on Ethereum, and therefore require ETH.
 
    *Minimum ETH: 1.0*
-
-   **Get SKALE Manager contract ABIs from SKALE:** [Github](https://github.com/skalenetwork/skale-network/blob/master/releases/mainnet/skale-manager/1.12.0/skale-manager-1.12.0-mainnet-abi.json)
 
    **Fund SRW Wallet with ETH**
 
@@ -51,33 +50,45 @@ description: Setup Process for new SKALE Validator
    [See the SKALE Validator CLI documentation](/validators/validator-cli/overview)
 
    <Note>
-   Validator CLI doesn't have to be installed in the same server as the node-cli. This can be set up on Mac or Linux.
+   Validator CLI doesn't have to be installed in the same server as the node-cli. It runs on Ubuntu 24.04 or newer, or on an Apple silicon Mac with macOS 15 or newer,
+   and needs access to `skalenetwork.github.io` and `github.com` on every run.
    This does not need to be included in every supernode. Setting up once per validator organization is sufficient.
    </Note>
 
-   Download the SKALE Validator CLI binary:
+   Download the SKALE Validator CLI binary (`sk-val-1.4.0-Linux-x86_64` or `sk-val-1.4.0-Darwin-arm64`) and its checksum file, and verify the binary:
 
    ```shell
-   VERSION_NUM=1.3.3 && sudo -E bash -c "curl -L https://github.com/skalenetwork/validator-cli/releases/download/$VERSION_NUM/sk-val-$VERSION_NUM-`uname -s`-`uname -m` >  /usr/local/bin/sk-val"
+   VERSION_NUM=1.4.0 && FILE=sk-val-$VERSION_NUM-`uname -s`-`uname -m`
+   curl -fLO https://github.com/skalenetwork/validator-cli/releases/download/$VERSION_NUM/$FILE
+   curl -fLO https://github.com/skalenetwork/validator-cli/releases/download/$VERSION_NUM/$FILE.sha512
+   sha512sum -c $FILE.sha512
    ```
 
-   Apply executable permissions to the binary:
+   On macOS, check it with `shasum -a 512 -c $FILE.sha512` instead. Continue only if the check reports `OK`.
+
+   Install the binary with executable permissions:
 
    ```shell
-   chmod +x /usr/local/bin/sk-val
+   sudo install -m 0755 $FILE /usr/local/bin/sk-val
    ```
 
-   Set SKALE Manager contracts info and set the endpoint:
+   Set the RPC endpoint, the SKALE Manager alias, and the wallet type:
 
    ```shell
-   sk-val init -e [ENDPOINT] -c [ABI] --wallet [software/ledger]
+   sk-val init -e [ENDPOINT] -c production -w [software/sgx]
    ```
 
    Required arguments:
 
-   - `--endpoint/-e` - RPC endpoint of the supernode in the network where SKALE manager is deployed (http or https). Example is https://my.geth.node.ip/..
-   - `--contracts-url/-c` - URL to SKALE Manager contracts ABI and addresses
-   - `-w/--wallet` - Type of the wallet that will be used for signing transactions (software or ledger)
+   - `-e` - HTTPS RPC endpoint of Ethereum Mainnet, where SKALE Manager is deployed
+   - `-c` - SKALE Manager alias or address. On Ethereum Mainnet, the alias is `production`
+   - `-w` - Type of the wallet that will be used for signing transactions (`software` or `sgx`)
+
+   To sign with an SGX wallet, initialize it before you run `sk-val init`:
+
+   ```shell
+   sk-val sgx init [SGX_SERVER_URL]
+   ```
 
 3. **Setup Wallet**
 
@@ -87,20 +98,7 @@ description: Setup Process for new SKALE Validator
    echo [YOUR PRIVATE KEY] > ./pk.txt
    ```
 
-   For Ledger wallet, install ETH ledger application and initialize device with `setup-ledger` command:
-
-   ```shell
-   sk-val wallet setup-ledger --address-index [ADDRESS_INDEX] --keys-type [KEYS_TYPE]
-   ```
-
-   Required arguments:
-
-   - `--address-index` - Index of the address to use (starting from `0`)
-   - `--keys-type` - Type of the Ledger keys (live or legacy)
-
-   <Note>
-   Make sure you enabled blind signing on ETH application settings. Otherwise transactions won't work
-   </Note>
+   For SGX wallet, run `sk-val sgx init` before `sk-val init`, as shown in step 2.
 
 4. **Register as a new SKALE validator**
 
@@ -159,7 +157,7 @@ description: Setup Process for new SKALE Validator
 
    **Server Requirements:**
 
-   - Ubuntu 22.04 LTS (Jammy Jellyfish)
+   - Ubuntu 24.04 LTS (Noble Numbat)
    - SGX-enabled Intel processor
    - Minimum 8 GB
    - Swap size equals to half (1/2) of RAM size
@@ -217,10 +215,22 @@ description: Setup Process for new SKALE Validator
    is enabled in `/etc/docker/daemon.json`. See more info in the [docker docs](https://docs.docker.com/config/containers/live-restore/).
    </Warning>
 
+   **Raise Docker's default open-files limit**
+
+   containerd 2.x lowers Docker's default open-files limit to 1,024. Raise the default to 1,048,576 before you start SGXWallet:
+
+   ```shell
+   sudo test -f /etc/docker/daemon.json || echo '{}' | sudo tee /etc/docker/daemon.json
+   sudo cp /etc/docker/daemon.json /etc/docker/daemon.json.bak
+   sudo python3 -c 'import json; p="/etc/docker/daemon.json"; c=json.load(open(p)); c["default-ulimits"]={"nofile": {"Name": "nofile", "Soft": 1048576, "Hard": 1048576}}; json.dump(c, open(p, "w"))'
+   python3 -m json.tool /etc/docker/daemon.json
+   sudo systemctl restart docker
+   ```
+
    **Disable automatic updates**
 
    It's recommended to only update the SGXWallet server if there are critical security fixes. This is because SGXWallet is based on new low
-   level technology, and kernel updates may break the system. Currently SGX is tested on 5.15\* kernels. It's best to avoid minor version updates too.
+   level technology, and kernel updates may break the system. Currently SGX is tested on `<TBD: kernel series for Ubuntu 24.04>` kernels. It's best to avoid minor version updates too.
 
    To make sure `apt update` won't update the kernel you should use apt-mark hold command:
 
@@ -251,18 +261,27 @@ description: Setup Process for new SKALE Validator
     ```shell
     git clone https://github.com/skalenetwork/sgxwallet/
     cd sgxwallet
-    git checkout tags/1.9.1-stable.1
+    git checkout tags/<TBD: SGXWallet 1.11.0 tag>
     ```
 
 11. **Enable SGX**
 
-    SGX Wallet repository includes the sgx_enable utility. To enable SGX run:
+    SGX Wallet repository includes the sgx_enable utility. To enable SGX run the following, and reboot if it asks you to:
 
     ```shell
     sudo ./sgx_enable
     ```
 
-    **Install SGX Library:**
+    **Check for the sgx_enclave device:**
+    On CPUs with Flexible Launch Control, the kernel's built-in SGX driver provides `/dev/sgx_enclave`. Check that it exists:
+
+    ```shell
+    ls /dev/sgx_enclave
+    ```
+
+    If `/dev/sgx_enclave` exists, you don't need the fallback driver below: go to step 12 and map `/dev/sgx_enclave`.
+
+    **Install SGX Library (fallback, only if `/dev/sgx_enclave` is missing):**
 
     ```shell
     cd scripts
@@ -282,12 +301,8 @@ description: Setup Process for new SKALE Validator
     ```shell
     ls /dev/isgx
     ```
-    For newer machine device should be
-    ```shell
-    ls /dev/sgx_enclave
-    ```
 
-    If you don't see the neither of isgx and sgx_enclave device, you need to troubleshoot your driver installation from [here](https://github.com/skalenetwork/sgxwallet/blob/develop/docs/common/enabling-sgx.md).
+    If you see neither the `sgx_enclave` nor the `isgx` device, you need to troubleshoot your driver installation from [here](https://github.com/skalenetwork/sgxwallet/blob/develop/docs/common/enabling-sgx.md).
 
     **Another way to verify Intel SGX is enabled in BIOS:**
 
@@ -321,17 +336,16 @@ description: Setup Process for new SKALE Validator
     vi docker-compose.yml
     ```
 
-    make sure `image` is skalenetwork/sgxwallet:&lt;1.9.1-stable.1> in docker-compose and it will look like:
+    make sure `image` is `skalenetwork/sgxwallet_release:1.11.0` in docker-compose and it will look like:
 
     ```shell
     version: '3'
     services:
       sgxwallet:
-        image: skalenetwork/sgxwallet:1.9.1-stable.1
+        image: skalenetwork/sgxwallet_release:1.11.0
         network_mode: host
         devices:
-          - "/dev/isgx" # leave on of them
-          - "/dev/sgx_enclave"
+          - "/dev/sgx_enclave" # or "/dev/isgx" with the fallback driver
         volumes:
           - ./sgx_data:/usr/src/sdk/sgx_data
           -  /dev/urandom:/dev/random
@@ -343,10 +357,24 @@ description: Setup Process for new SKALE Validator
         restart: unless-stopped
         command: -y -V
         healthcheck:
-          test: ["CMD", "ls", "/dev/isgx", "/dev/sgx_enclave"]
+          test: ["CMD", "ls", "/dev/sgx_enclave"] # the same device as in devices
     ```
 
+    Map only the SGX device that exists on your server: `/dev/sgx_enclave`, or `/dev/isgx` if you installed the fallback driver in step 11. Check the same device in `healthcheck`. `ls` fails when a path is missing, so a healthcheck that lists both devices fails when only one of them exists.
+
 13. **Spin up SGXWallet Container**
+
+    **Verify the SGXWallet image**
+    Pull the image and check its digest before you start it:
+
+    ```shell
+    sudo docker compose pull
+    sudo docker images --digests skalenetwork/sgxwallet_release
+    ```
+
+    <Warning>
+    Version `1.11.0` must match `<1.11.0 digest>`. If the digest does not match, stop and notify the SKALE core team immediately through any available communication channel.
+    </Warning>
 
     **Start SGX Wallet Containers**
     To run the server as a daemon:
@@ -398,7 +426,7 @@ description: Setup Process for new SKALE Validator
       **General requirements**
 
       - A Linux x86_64 machine
-      - Ubuntu 22.04 LTS (Jammy Jellyfish)
+      - Ubuntu 24.04 LTS (Noble Numbat)
       - Separate not mounted block device - 2 Tb
       - 8 physical cores
       - 32GB RAM
@@ -410,8 +438,8 @@ description: Setup Process for new SKALE Validator
 
     Before setting up supernode you should make sure that the following software is installed:
 
-    - docker
-    - docker-compose
+    - Docker 20.10.10 or newer
+    - docker-compose-plugin from Docker's repository
     - nftables
     - lvm2
 
@@ -438,24 +466,23 @@ description: Setup Process for new SKALE Validator
 
 18. **Install Node CLI**
 
-    Download the Node CLI binary:
+    Download the Node CLI binary and its checksum file:
 
     ```shell
-    curl -L https://github.com/skalenetwork/node-cli/releases/download/2.6.2/skale-2.6.2-Linux-x86_64 > /usr/local/bin/skale
+    curl -fLO https://github.com/skalenetwork/node-cli/releases/download/3.4.0/skale-3.4.0-Linux-x86_64
+    curl -fLO https://github.com/skalenetwork/node-cli/releases/download/3.4.0/skale-3.4.0-Linux-x86_64.sha512
     ```
 
-    Verify the hashsum:
+    Verify the hashsum. Continue only if the check reports `OK`:
 
     ```shell
-    sha512sum /usr/local/bin/skale
-    # Expected output:
-    # e012e18b062015c234e364bc0cd49ee40e65243d725f2261a4a5a2d516ac2fd86d59f3b9104f15f4fbe4045ec3ead018cc7ec159d079001fe9293617602741e4
+    sha512sum -c skale-3.4.0-Linux-x86_64.sha512
     ```
 
-    Apply executable permissions and test the installation:
+    Install the binary with executable permissions and test the installation:
 
     ```shell
-    chmod +x /usr/local/bin/skale
+    sudo install -m 0755 skale-3.4.0-Linux-x86_64 /usr/local/bin/skale
     sudo skale --help
     ```
 
@@ -469,33 +496,33 @@ description: Setup Process for new SKALE Validator
 
       Configuration parameters are passed to Node CLI through .env file. It should contain the following variables:
 
-      -   `CONTAINERS_CONFIG_STREAM` - git branch with containers versions config
-      -   `DISK_MOUNTPOINT` - Attached storage block device
-      -   `DOCKER_LVMPY_STREAM` - git branch of docker lvmpy volume driver for SKALE Chains
-      -   `ENDPOINT` - RPC endpoint of the supernode in the network where SKALE manager is deployed (`http` or `https`)
+      -   `NODE_VERSION` - SKALE node version
+      -   `BLOCK_DEVICE` - Attached storage block device (e.g. `/dev/nvme1n1`)
+      -   `DOCKER_LVMPY_VERSION` - Version of docker lvmpy volume driver for SKALE Chains
+      -   `ENDPOINT` - RPC endpoint of Ethereum Mainnet, where SKALE Manager is deployed (`http` or `https`)
       -   `FILEBEAT_HOST` - URL to the Filebeat log server
-      -   `IMA_CONTRACTS_ABI_URL` - URL to IMA contracts ABI and addresses
-      -   `IMA_ENDPOINT` - IMA endpoint to connect (should be the same as `ENDPOINT`).
-      -   `MANAGER_CONTRACTS_ABI_URL` - URL to SKALE Manager contracts ABI and addresses
-      -   `SGX_SERVER_URL` - URL to SGX server in the network (i.e. http(s)://host:port, do not add a trailing "/" after the port number )
+      -   `IMA_CONTRACTS` - IMA alias or address (`production` on Ethereum Mainnet)
+      -   `MANAGER_CONTRACTS` - SKALE Manager contract address on Ethereum Mainnet
+      -   `SGX_URL` - URL to SGX server in the network (i.e. http(s)://host:port, do not add a trailing "/" after the port number )
       -   `ENV_TYPE` - network type (mainnet/testnet)
 
-      `ENDPOINT`, `IMA_ENDPOINT`, `SGX_SERVER_URL`, `DISK_MOUNTPOINT` are server dependent. Other options depend on the network type.
+      `ENDPOINT`, `SGX_URL`, `BLOCK_DEVICE` are server dependent. Other options depend on the network type.
 
-      For the `{ENV_TYPE}` network .env will look like:
+      For Ethereum Mainnet, `.env` will look like:
 
       ```txt
-      CONTAINER_CONFIGS_STREAM=4.0.1
-      DOCKER_LVMPY_STREAM=1.0.2-stable.0
-      FILEBEAT_HOST=filebeat.mainnet.skalenodes.com:5000
-      MANAGER_CONTRACTS_ABI_URL= https://raw.githubusercontent.com/skalenetwork/concepts/refs/heads/master/releases/mainnet/skale-manager/1.12.0/skale-manager-1.12.0-mainnet-abi.json
-      IMA_CONTRACT_ABI_URL=https://raw.githubusercontent.com/skalenetwork/concepts/refs/heads/master/releases/mainnet/IMA/2.2.0/mainnet/abi.json
+      NODE_VERSION=5.3.1
+      DOCKER_LVMPY_VERSION=2.1.0
+      FILEBEAT_HOST=mainnet-elk.skalenodes.com:5000
+      MANAGER_CONTRACTS=0x8b32F750966273cb6D804C02360F3E2743E2B511
+      IMA_CONTRACTS=production
       ENV_TYPE=mainnet
-      DISK_MOUNTPOINT=[DISK_MOUNTPOINT]
-      IMA_ENDPOINT=[IMA_ENDPOINT]
+      BLOCK_DEVICE=[BLOCK_DEVICE]
       ENDPOINT=[ENDPOINT]
-      SGX_SERVER_URL=[SGX_SERVER_URL] # Do not add a trailing "/" after the port number.
+      SGX_URL=[SGX_URL] # Do not add a trailing "/" after the port number.
       ```
+
+      If `sudo sshd -T | grep -i '^port'` does not show your SSH port, also set `SSH_PORT=[SSH_PORT]`.
 
       It's possible to configure Telegram based alert system by providing the following options:
 
