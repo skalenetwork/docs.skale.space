@@ -1,12 +1,12 @@
 ---
 title: Upgrade to v5.3.1 on Base Testnet
-description: Upgrade SKALE nodes on Base Testnet from 5.3 to node version 5.3.1-base and node-cli 3.4.0, SGXWallet to 1.11.0, and the Validator CLI to sk-val 1.4.0
+description: Upgrade SKALE nodes on Base Testnet from 5.3 to node version 5.3.1-base-testnet and node-cli 3.4.0, SGXWallet to 1.11.0, and the Validator CLI to sk-val 1.4.0
 ---
 
 This release has three separate upgrades on Base Testnet:
 
 - **SGX server:** goes to Ubuntu 24.04 and SGXWallet `1.11.0`.
-- **Node:** each node server goes from SKALE 5.3 on Ubuntu 22.04 to node version `5.3.1-base` and node-cli `3.4.0`.
+- **Node:** each node server goes from SKALE 5.3 on Ubuntu 22.04 to node version `5.3.1-base-testnet` and node-cli `3.4.0`.
 - **sk-val:** the Validator CLI goes to `1.4.0`, separately from the node.
 
 ## Upgrade the SGX server
@@ -222,7 +222,7 @@ sudo mv /usr/local/bin/skale.new /usr/local/bin/skale
 In your `.env` file set:
 
 ```bash
-NODE_VERSION=5.3.1-base
+NODE_VERSION=5.3.1-base-testnet
 DOCKER_LVMPY_VERSION=2.1.0
 ```
 
