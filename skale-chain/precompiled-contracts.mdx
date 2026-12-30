@@ -29,10 +29,13 @@ SKALE Chains ship extra precompiled contracts beyond Ethereum’s defaults (e.g.
 | 0x1013 | verifyMLDSA65 | Any | Verifies an ML-DSA-87 (FIPS 204) post-quantum signature. See [ML-DSA Signature Verification](#ml-dsa-signature-verification) |
 | 0x1014 | verifyMLDSA87 | Any | Verifies an ML-DSA-87 (FIPS 204) post-quantum signature. See [ML-DSA Signature Verification](#ml-dsa-signature-verification) |
 
+Use these precompiles to build richer experiences (randomness for gaming, native storage for media, config reads for bridges) without extra gas costs or custom infra.
+
 <Warning>
   The ML-DSA addresses are `0x1012`–`0x1014`, not `0x12`–`0x14`. The draft [EIP-8355](https://eips.ethereum.org/EIPS/eip-8355) uses `0x12`–`0x14` for the same functions, but on SKALE those addresses are `logTextMessage`, `getConfigVariableUint256` and `getConfigVariableAddress`. Update hardcoded addresses when porting contracts.
 </Warning>
 
-Use these precompiles to build richer experiences (randomness for gaming, native storage for media, config reads for bridges) without extra gas costs or custom infra.
-
-/
+|  |  |  |
+| --- | --- | --- |
+|  |  |  |
+|  |  |  |
