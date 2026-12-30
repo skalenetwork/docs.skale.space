@@ -32,11 +32,78 @@ Use these precompiles to build richer experiences (randomness for gaming, native
 
 ## ML-DSA Signature Verification
 
+Three precompiles verify ML-DSA post-quantum signatures (FIPS 204), one per parameter set. They follow the draft EIP-8355 interface; only the addresses differ.
+
+<table>
+  <colgroup>
+    <col width="100" />
+    <col width="133" />
+    <col width="143" />
+    <col width="206" />
+    <col width="230" />
+  </colgroup>
+  <thead>
+    <tr>
+      <th>Address</th>
+      <th>Function</th>
+      <th>Public Key</th>
+      <th>Signature</th>
+      <th>Base Gas</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>`0x1012`</td>
+      <td>`verifyMLDSA44`</td>
+      <td>1,312 bytes</td>
+      <td>2,420 bytes</td>
+      <td>6,500</td>
+    </tr>
+    <tr>
+      <td>`0x1013`</td>
+      <td>`verifyMLDSA65`</td>
+      <td>1,952 bytes</td>
+      <td>3,309 bytes</td>
+      <td>9,000</td>
+    </tr>
+    <tr>
+      <td>`0x1014`</td>
+      <td>`verifyMLDSA87`</td>
+      <td>2,592 bytes</td>
+      <td>4,627 bytes</td>
+      <td>13,500</td>
+    </tr>
+  </tbody>
+</table>
+
+- **Input**: `publicKey || signature || message` as raw bytes, without ABI encoding. The message can be any length. The context string is always empty, and pre-hash ML-DSA is not supported.
+- **Output**: 32 bytes. `1` if the signature is valid, `0` if it is invalid or the input is malformed.
+- **Gas**: base gas + 6 per 32-byte word of the message, rounded up.
+
+<Note>
+  These precompiles require skaled 6.0.0 or later and must be activated on each SKALE Chain. Before activation, a call to these addresses behaves like a call to an empty account: it succeeds and returns no data. Always check that the output is 32 bytes long.
+</Note>
+
+```solidity
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+ 
+library MlDsa44 {
+    address constant VERIFY = address(0x1012);
+ 
+    function verify(bytes memory publicKey, bytes memory signature, bytes memory message)
+        internal view returns (bool)
+    {
+        require(publicKey.length == 1312 && signature.length == 2420, "bad ML-DSA-44 sizes");
+        (bool ok, bytes memory out) =
+            VERIFY.staticcall(abi.encodePacked(publicKey, signature, message));
+        return ok && out.length == 32 && abi.decode(out, (uint256)) == 1;
+    }
+}
+```
+
+Call these precompiles from a contract. An `eth_call` sent directly to a precompile address returns no output.
+
 <Warning>
   The ML-DSA addresses are `0x1012`–`0x1014`, not `0x12`–`0x14`. The draft [EIP-8355](https://eips.ethereum.org/EIPS/eip-8355) uses `0x12`–`0x14` for the same functions, but on SKALE those addresses are `logTextMessage`, `getConfigVariableUint256` and `getConfigVariableAddress`. Update hardcoded addresses when porting contracts.
 </Warning>
-
-|  |  |  |
-| --- | --- | --- |
-|  |  |  |
-|  |  |  |
