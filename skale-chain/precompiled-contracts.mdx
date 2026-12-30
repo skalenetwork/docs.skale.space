@@ -34,6 +34,10 @@ Use these precompiles to build richer experiences (randomness for gaming, native
 
 Three precompiles verify ML-DSA post-quantum signatures (FIPS 204), one per parameter set. They follow the draft EIP-8355 interface; only the addresses differ.
 
+<Warning>
+  The ML-DSA addresses are `0x1012`–`0x1014`, not `0x12`–`0x14`. The draft [EIP-8355](https://eips.ethereum.org/EIPS/eip-8355) uses `0x12`–`0x14` for the same functions, but on SKALE those addresses are `logTextMessage`, `getConfigVariableUint256` and `getConfigVariableAddress`. Update hardcoded addresses when porting contracts.
+</Warning>
+
 <table>
   <colgroup>
     <col width="100" />
@@ -103,7 +107,3 @@ library MlDsa44 {
 ```
 
 Call these precompiles from a contract. An `eth_call` sent directly to a precompile address returns no output.
-
-<Warning>
-  The ML-DSA addresses are `0x1012`–`0x1014`, not `0x12`–`0x14`. The draft [EIP-8355](https://eips.ethereum.org/EIPS/eip-8355) uses `0x12`–`0x14` for the same functions, but on SKALE those addresses are `logTextMessage`, `getConfigVariableUint256` and `getConfigVariableAddress`. Update hardcoded addresses when porting contracts.
-</Warning>
