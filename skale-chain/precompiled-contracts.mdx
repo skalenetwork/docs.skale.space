@@ -84,10 +84,6 @@ Three precompiles verify ML-DSA post-quantum signatures (FIPS 204), one per para
 - **Output**: 32 bytes. `1` if the signature is valid, `0` if it is invalid or the input is malformed.
 - **Gas**: base gas + 6 per 32-byte word of the message, rounded up.
 
-<Note>
-  These precompiles require skaled 6.0.0 or later and must be activated on each SKALE Chain. Before activation, a call to these addresses behaves like a call to an empty account: it succeeds and returns no data. Always check that the output is 32 bytes long.
-</Note>
-
 ```solidity
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
