@@ -21,8 +21,85 @@ SKALE Chains ship extra precompiled contracts beyond Ethereum’s defaults (e.g.
 | 0x14		| getConfigVariableAddress	| Any                 | Returns SKALE Chain config address for IMA SKALE Chain testing
 | 0x15		| getConfigVariableString	| Any                 | Returns SKALE Chain config string for IMA SKALE Chain testing
 | 0x16		| fnReserved0x16			| Any                 | Reserved
-| 0x16		| getConfigPermissionsFlag	| Any                 | Returns SKALE Chain config boolean for IMA SKALE Chain testing
+| 0x17 | getConfigPermissionsFlag | Any | Returns SKALE Chain config boolean for IMA SKALE Chain testing |
 | 0x18		| getBlockRandom			| Any                 | Return a random number based on BLS threshold signature common coin of the current block
 | 0x19		| getIMABLSPublicKey		| Any                 | Returns relevant BLSPublicKey according to block timestamp
+| 0x1012 | verifyMLDSA44 | Any | Verifies an ML-DSA-65 (FIPS 204) post-quantum signature. See [ML-DSA Signature Verification](#ml-dsa-signature-verification) |
+| 0x1013 | verifyMLDSA65 | Any | Verifies an ML-DSA-87 (FIPS 204) post-quantum signature. See [ML-DSA Signature Verification](#ml-dsa-signature-verification) |
+| 0x1014 | verifyMLDSA87 | Any | Verifies an ML-DSA-87 (FIPS 204) post-quantum signature. See [ML-DSA Signature Verification](#ml-dsa-signature-verification) |
 
 Use these precompiles to build richer experiences (randomness for gaming, native storage for media, config reads for bridges) without extra gas costs or custom infra.
+
+## ML-DSA Signature Verification
+
+Three precompiles verify ML-DSA post-quantum signatures (FIPS 204), one per parameter set. They follow the draft EIP-8355 interface; only the addresses differ.
+
+<Warning>
+  The ML-DSA addresses are `0x1012`–`0x1014`, not `0x12`–`0x14`. The draft [EIP-8355](https://eips.ethereum.org/EIPS/eip-8355) uses `0x12`–`0x14` for the same functions, but on SKALE those addresses are `logTextMessage`, `getConfigVariableUint256` and `getConfigVariableAddress`. Update hardcoded addresses when porting contracts.
+</Warning>
+
+<table>
+  <colgroup>
+    <col width="100" />
+    <col width="133" />
+    <col width="143" />
+    <col width="206" />
+    <col width="143" />
+  </colgroup>
+  <thead>
+    <tr>
+      <th>Address</th>
+      <th>Function</th>
+      <th>Public Key</th>
+      <th>Signature</th>
+      <th>Base Gas</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>`0x1012`</td>
+      <td>`verifyMLDSA44`</td>
+      <td>1,312 bytes</td>
+      <td>2,420 bytes</td>
+      <td>6,500</td>
+    </tr>
+    <tr>
+      <td>`0x1013`</td>
+      <td>`verifyMLDSA65`</td>
+      <td>1,952 bytes</td>
+      <td>3,309 bytes</td>
+      <td>9,000</td>
+    </tr>
+    <tr>
+      <td>`0x1014`</td>
+      <td>`verifyMLDSA87`</td>
+      <td>2,592 bytes</td>
+      <td>4,627 bytes</td>
+      <td>13,500</td>
+    </tr>
+  </tbody>
+</table>
+
+- **Input**: `publicKey || signature || message` as raw bytes, without ABI encoding. The message can be any length. The context string is always empty, and pre-hash ML-DSA is not supported.
+- **Output**: 32 bytes. `1` if the signature is valid, `0` if it is invalid or the input is malformed.
+- **Gas**: base gas + 6 per 32-byte word of the message, rounded up.
+
+```solidity
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+ 
+library MlDsa44 {
+    address constant VERIFY = address(0x1012);
+ 
+    function verify(bytes memory publicKey, bytes memory signature, bytes memory message)
+        internal view returns (bool)
+    {
+        require(publicKey.length == 1312 && signature.length == 2420, "bad ML-DSA-44 sizes");
+        (bool ok, bytes memory out) =
+            VERIFY.staticcall(abi.encodePacked(publicKey, signature, message));
+        return ok && out.length == 32 && abi.decode(out, (uint256)) == 1;
+    }
+}
+```
+
+Call these precompiles from a contract. An `eth_call` sent directly to a precompile address returns no output.
